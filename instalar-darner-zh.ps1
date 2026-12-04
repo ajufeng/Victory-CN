@@ -1,7 +1,7 @@
 ﻿<#
   instalar-darner-zh.ps1 - Victory-CN 启动器（Darner 图形安装器 · 中文版，Windows PowerShell 5.1+ / WPF）
   Victory-CN - https://github.com/ajufeng/Victory-CN
-  基于 Darner 项目（GPL-3.0）：https://codefloe.com/TrustNo1/Darner
+  基于 Darner 项目（GPL-3.0）：https://git.gtahub.st/TrustNo1/Darner
   按 GPL-3.0 要求：本脚本以 GPL-3.0 分发，保留上游项目的许可与出处说明（仓库内 LICENSE / 说明.txt）。
 
   依次执行：工具链（Git、Rust、C++）-> 代码 -> NVIDIA/AMD 文件 -> 编译
@@ -41,9 +41,9 @@ Add-Type -Namespace VicUi -Name Native -MemberDefinition @'
 '@
 
 $GitHub = 'https://github.com/ajufeng/Victory-CN'
-$Upstream = 'https://codefloe.com/TrustNo1/Darner'
-$UpstreamGit = 'https://codefloe.com/TrustNo1/Darner.git'
-$UpstreamApi = 'https://codefloe.com/api/v1/repos/TrustNo1/Darner'
+$Upstream = 'https://git.gtahub.st/TrustNo1/Darner'
+$UpstreamGit = 'https://git.gtahub.st/TrustNo1/Darner.git'
+$UpstreamApi = 'https://git.gtahub.st/api/v1/repos/TrustNo1/Darner'
 
 # O VIctory-NVIDIA virou Darner (01/12/2026): darner.exe, DARNER_, darner-settings.txt, %LOCALAPPDATA%\darner.
 # Por dentro o instalador segue com os nomes VICTORY_ das opções; o nome do projeto vem da pasta instalada.
@@ -1180,7 +1180,7 @@ $varredura = {
     }
     if ($R.Gen -eq $geracao) { $R.Res = $res; $R.Done = $true }
 }
-# versão nova? (compara o commit local com o main do Darner no CodeFloe), em paralelo
+# versão nova? (compara o commit local com o main do Darner no GTA Hub), em paralelo
 $varreduraOnline = {
     param($R, [int]$geracao, [string]$dest)
     . ([scriptblock]::Create($R.Comum))
@@ -1208,11 +1208,11 @@ $varreduraOnline = {
     if ((Test-Path (Join-Path $dest '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) { $local = (git -C $dest rev-parse HEAD 2>$null) -join '' }
     elseif (Test-Path (Join-Path $dest 'build-oficial.json')) { try { $local = [string](Get-Content (Join-Path $dest 'build-oficial.json') -Raw | ConvertFrom-Json).commit } catch {} }
     if ($local) {
-        $api = 'https://codefloe.com/api/v1/repos/TrustNo1/Darner'
-        # 旧的代码来源（VIctory 的 GitHub、Darner 的 Codeberg，两个都已下线）：点更新时会迁移到 CodeFloe
+        $api = 'https://git.gtahub.st/api/v1/repos/TrustNo1/Darner'
+        # 旧的代码来源（VIctory 的 GitHub、Darner 的 Codeberg，两个都已下线）：点更新时会迁移到 GTA Hub
         if (Test-Path (Join-Path $dest '.git')) {
             $origem = (git -C $dest remote get-url origin 2>$null) -join ''
-            if ($origem -notmatch 'codefloe\.com/TrustNo1/Darner') { $o.Migrar = $true }
+            if ($origem -notmatch 'git\.gtahub\.st/TrustNo1/Darner') { $o.Migrar = $true }
         }
         $cabCb = @{ 'User-Agent' = 'Victory-CN-Launcher'; 'Accept' = 'application/json' }
         try {
@@ -1234,7 +1234,7 @@ $varreduraOnline = {
             if (Get-Command git -ErrorAction SilentlyContinue) {
                 # 不弹任何登录框：清空凭据助手并关掉终端提示，顺带固定 HTTP/1.1（这台机器上 HTTP/2 握手会失败）
                 $env:GIT_TERMINAL_PROMPT = '0'
-                $remoto = ((git -c credential.helper= -c core.askpass= -c http.version=HTTP/1.1 ls-remote https://codefloe.com/TrustNo1/Darner.git refs/heads/main 2>$null) -join '') -split '\s' | Select-Object -First 1
+                $remoto = ((git -c credential.helper= -c core.askpass= -c http.version=HTTP/1.1 ls-remote https://git.gtahub.st/TrustNo1/Darner.git refs/heads/main 2>$null) -join '') -split '\s' | Select-Object -First 1
                 if ($remoto) { $o.Verificou = $true; if ($remoto -ne $local) { $o.Atras = -1; if (-not (Eh-Darner $dest)) { $o.Migrar = $true } } }
             }
         }
@@ -1562,17 +1562,17 @@ $worker = {
     function Falhar([string]$t) { throw $t }
     ${function:Escrever-Jogar} = [scriptblock]::Create($S.FnJogar)
     . ([scriptblock]::Create($S.Comum))
-    # leva um repositório do VIctory-NVIDIA (GitHub, fora do ar) ao Darner no CodeFloe, sem apagar target, SDKs nem opções
+    # leva um repositório do VIctory-NVIDIA (GitHub, fora do ar) ao Darner no GTA Hub, sem apagar target, SDKs nem opções
     function Migrar-Origem([string]$d) {
         $url = (git -C $d remote get-url origin 2>$null) -join ''
-        if ($url -match 'codefloe\.com/TrustNo1/Darner') { return $false }
-        Log 'Darner: switching the code origin to CodeFloe...'
+        if ($url -match 'git\.gtahub\.st/TrustNo1/Darner') { return $false }
+        Log 'Darner: switching the code origin to GTA Hub...'
         if ($url) { Rodar 'git' "-C `"$d`" remote set-url origin $($S.UpGit)" | Out-Null }
         else { Rodar 'git' "-C `"$d`" remote add origin $($S.UpGit)" | Out-Null }
-        if ((Rodar 'git' "-C `"$d`" fetch --progress origin main") -ne 0) { Falhar 'git fetch from CodeFloe failed.' }
+        if ((Rodar 'git' "-C `"$d`" fetch --progress origin main") -ne 0) { Falhar 'git fetch from GTA Hub failed.' }
         if ((Rodar 'git' "-C `"$d`" checkout -f -B main origin/main") -ne 0) { Falhar 'git checkout of Darner failed.' }
         Rodar 'git' "-C `"$d`" branch --set-upstream-to=origin/main main" | Out-Null
-        Log 'Code migrated to Darner (CodeFloe)' 'ok'
+        Log 'Code migrated to Darner (GTA Hub)' 'ok'
         return $true
     }
     function Atualizar-Path {
@@ -1807,7 +1807,7 @@ $worker = {
             if ((Rodar 'git' "-C `"$dest`" checkout -f -B main origin/main") -ne 0) { Falhar 'git checkout failed.' }
             Rodar 'git' "-C `"$dest`" branch --set-upstream-to=origin/main main" | Out-Null
         } else {
-            Log "Baixando o Darner (CodeFloe) em $dest..."
+            Log "Baixando o Darner (GTA Hub) em $dest..."
             if ((Rodar 'git' "clone --progress $($S.UpGit) `"$dest`"") -ne 0) { Falhar 'git clone failed.' }
         }
         if (-not $C.Pronto) { Log ("代码版本：" + ((git -C $dest log -1 --format='%h %ad %s' --date=short) -join '')) 'ok' }
