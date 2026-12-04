@@ -379,10 +379,13 @@ function Detectar-PC {
     <Grid>
       <StackPanel Orientation="Horizontal">
         <Grid Width="42" Height="42">
-          <Border CornerRadius="10" Background="{StaticResource Ambar}"/>
-          <Path Data="M 9,11 L 21,30 L 33,11" Stroke="#F2FFF8" StrokeThickness="3.6"
-                StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2,0,0"/>
-          <Ellipse Width="5" Height="5" Fill="#F2FFF8" Opacity="0.55" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,9,7"/>
+          <Grid x:Name="LogoDesenho">
+            <Border CornerRadius="10" Background="{StaticResource Ambar}"/>
+            <Path Data="M 9,11 L 21,30 L 33,11" Stroke="#F2FFF8" StrokeThickness="3.6"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2,0,0"/>
+            <Ellipse Width="5" Height="5" Fill="#F2FFF8" Opacity="0.55" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,9,7"/>
+          </Grid>
+          <Image x:Name="ImgLogo" Visibility="Collapsed" Stretch="Uniform"/>
         </Grid>
         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
           <TextBlock Text="Victory-CN" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="20" FontWeight="SemiBold"/>
@@ -647,9 +650,12 @@ foreach ($n in 'LinkUp', 'PcGpu', 'PcSerie', 'PcSerieTxt', 'PcCpu', 'PcRam', 'Pc
     'AbaInst', 'AbaJogo', 'PainelInst', 'PainelJogo', 'Opcoes', 'FaixaMem', 'FaixaMemTxt', 'BtnMemDepois', 'BtnMemAplicar', 'OpcNota', 'BtnPadrao', 'BtnSalvar', 'ResumoPerfil', 'JogoInfo', 'TxtPasta', 'BtnPasta',
     'TxtJogo', 'BtnJogo', 'Preload', 'Erro', 'AvisoNovo', 'AvisoTxt', 'InstSelo', 'InstEstado', 'InstVersao', 'InstVersaoSub', 'InstExe', 'InstExeSub', 'InstArq', 'PipesBox', 'CacheShaders', 'CacheShadersMb', 'CachePipes', 'CachePipesData', 'CacheDriver', 'BtnInstalar', 'Etapas', 'Barra', 'Log', 'Status', 'BtnAbrir', 'BtnJogar',
     'InstVer', 'BtnRefresh', 'FaixaInst', 'FaixaTxt', 'BtnAtuInst', 'BtnAtuDepois', 'BtnSalvarLog',
-    'AbaExp', 'PainelExp', 'ListaExp', 'ExpStatus', 'BtnExpAtualizar', 'BtnExpVoltar', 'BtnLogsJogo', 'BtnVerificar') {
+    'AbaExp', 'PainelExp', 'ListaExp', 'ExpStatus', 'BtnExpAtualizar', 'BtnExpVoltar', 'BtnLogsJogo', 'BtnVerificar', 'ImgLogo', 'LogoDesenho') {
     $ui[$n] = $win.FindName($n)
 }
+# 品牌区图标：与程序图标保持一致
+try { if ($win.Icon -and $ui.ImgLogo) { $ui.ImgLogo.Source = $win.Icon; $ui.ImgLogo.Visibility = 'Visible'; $ui.LogoDesenho.Visibility = 'Collapsed' } } catch {}
+
 $conv = New-Object Windows.Media.BrushConverter
 function Pincel([string]$Hex) { $conv.ConvertFromString($Hex) }
 
