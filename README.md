@@ -47,7 +47,7 @@
 |---|---|
 | 启动器脚本 | UTF-8 with BOM，双击入口会调用它 |
 | `启动中文安装器.cmd` | 双击启动，已设 `chcp 65001` |
-| `preview-zh.png` / `preview-opt.png` | 界面截图 |
+| `preview-zh.png` | 界面截图 |
 | `Victory-CN.ico` | 程序图标（16/24/32/48/64/128/256） |
 | `说明.txt` | 简版使用说明 |
 
