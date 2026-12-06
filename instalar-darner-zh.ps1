@@ -68,12 +68,12 @@ function Pasta-Dados { $dn = Join-Path $env:LOCALAPPDATA 'darner'; if (Test-Path
 . ([scriptblock]::Create($ComumTxt))
 
 # Versão e build do instalador: o workflow do GitHub grava as duas linhas abaixo ao publicar.
-$AppVersao = '2.1.3'
-$AppBuild = '5 (140980d)'
+$AppVersao = '2.1.4'
+$AppBuild = '6 (140980d)'
 if ($AppVersao -eq '0.0.0') {
     # rodando do repositório: usa o instalador/VERSION, sem oferecer atualização
     $vArq = Join-Path $AppDir 'VERSION'
-    if (Test-Path -LiteralPath $vArq) { $AppVersao = (Get-Content -LiteralPath $vArq -Raw).Trim(); $AppBuild = '5 (140980d)' }
+    if (Test-Path -LiteralPath $vArq) { $AppVersao = (Get-Content -LiteralPath $vArq -Raw).Trim(); $AppBuild = '6 (140980d)' }
 }
 # De onde está rodando: exe (ps2exe), .ps1 local, ou irm (web.ps1, baixado no %TEMP%)
 $ScriptAtual = $PSCommandPath
@@ -1291,6 +1291,18 @@ function Iniciar-Job($bloco, [object[]]$args2) {
 }
 $script:aplicou = @{}
 $script:modoTocado = $false
+# 按钮文字跟着模式走：直接下载只是换 darner.exe，不该写“编译”
+function Texto-Botao {
+    if ($S.Running) { return $null }
+    $res = $script:resLocal
+    if (-not $res) { return $null }
+    $o = $script:resOnline
+    if ($res.Git -and $o -and $o.Migrar) { return '迁移' }
+    $pr = [bool]$ui.ModoPronto.IsChecked
+    if ($res.Git -and $res.Exe) { if ($pr) { '更新' } else { '更新并编译' } }
+    elseif ($res.Git) { if ($pr) { '下载 darner.exe' } else { '编译并完成' } }
+    else { '安装' }
+}
 function Mostrar-Modo {
     $pr = [bool]$ui.ModoPronto.IsChecked
     if (-not $S.Running) { foreach ($i in 0, 3) { Mostrar-Etapa $i $(if ($pr) { 'off' } else { '' }) } }
@@ -1308,6 +1320,8 @@ function Mostrar-Modo {
         $ui.ProntoInfo.Text = '未找到可下载的 darner.exe（网络问题？）：请选择“在本机编译”。'
         $ui.ProntoInfo.Foreground = Pincel '#E7B24C'
     }
+    $rot = Texto-Botao
+    if ($rot) { $ui.BtnInstalar.Content = $rot }
 }
 $ui.ModoCompilar.Add_Checked({ $script:modoTocado = $true; $ui.Erro.Visibility = 'Collapsed'; Mostrar-Modo; Mostrar-Aviso })
 $ui.ModoPronto.Add_Checked({ $script:modoTocado = $true; $ui.Erro.Visibility = 'Collapsed'; Mostrar-Modo; Mostrar-Aviso })
@@ -1345,6 +1359,7 @@ function Mostrar-Aviso {
     $res = $script:resLocal; $o = $script:resOnline
     if (-not $res) { return }
     $usaPronto = $ui.ModoPronto.IsChecked -and $o -and $o.Pronto
+    $rotulo = if ($ui.ModoPronto.IsChecked) { '更新' } else { '更新并编译' }
     if ($res.Git -and $o -and $o.Migrar) {
         $ui.AvisoTxt.Text = '{0} 内核换了代码地址。点“迁移”：选项、着色器和存档会一并保留。' -f [char]0x2191
         $ui.AvisoNovo.ToolTip = '内核改从新的代码仓库获取；不会删除任何内容。'
@@ -1360,12 +1375,12 @@ function Mostrar-Aviso {
         $ui.AvisoNovo.Visibility = 'Visible'
     } elseif ($res.Git -and $o -and $o.Atras -ne 0 -and -not ($usaPronto -and $res.Pronto)) {
         $ui.AvisoTxt.Text = if ($o.Atras -gt 0) {
-            '{0} 内核有 {1} 个新提交（最新 {2}）。点击“更新并编译”。' -f [char]0x2191, $o.Atras, $o.NovoData.ToString('dd/MM HH:mm')
-        } else { '{0} 内核有新版本。点击“更新并编译”。' -f [char]0x2191 }
+            '{0} 内核有 {1} 个新提交（最新 {2}）。点击“{3}”。' -f [char]0x2191, $o.Atras, $o.NovoData.ToString('dd/MM HH:mm'), $rotulo
+        } else { '{0} 内核有新版本。点击“{1}”。' -f [char]0x2191, $rotulo }
         $ui.AvisoNovo.ToolTip = if ($o.NovoMsg) { "最新提交：$($o.NovoMsg)" } else { $null }
         $ui.AvisoNovo.Visibility = 'Visible'
     } elseif ($res.Recompilar) {
-        $ui.AvisoTxt.Text = '{0} 代码在上次编译后有更新。点击“更新并编译”。' -f [char]0x2191
+        $ui.AvisoTxt.Text = '{0} 代码在上次编译后有更新。点击“{1}”。' -f [char]0x2191, $rotulo
         $ui.AvisoNovo.ToolTip = $null
         $ui.AvisoNovo.Visibility = 'Visible'
     } elseif ($o) { $ui.AvisoNovo.Visibility = 'Collapsed' }
@@ -1399,14 +1414,13 @@ $timerCache.Add_Tick({
         }
         if ($res.Git -and $res.Exe) {
             Selo '已安装' '#123524' '#57C891'
-            $ui.BtnInstalar.Content = '更新并编译'
         } elseif ($res.Git) {
             Selo 'code downloaded, build pending' '#10382A' '#3ECD8F'
-            $ui.BtnInstalar.Content = '编译并完成'
         } else {
             Selo 'new installation' '#2F3B4D' '#C9D3E0'
-            $ui.BtnInstalar.Content = '安装'
         }
+        $rot = Texto-Botao
+        if ($rot) { $ui.BtnInstalar.Content = $rot }
         $ui.InstVersao.Text = if ($res.Commit) { $res.Commit } else { '—' }
         $ui.InstVersaoSub.Text = if ($res.CommitData) { "代码版本 · $($res.CommitData)" } else { '代码版本' }
         $ui.InstExe.Text = if ($res.Exe) { $res.ExeData.ToString('dd/MM HH:mm') } else { '—' }
