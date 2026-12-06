@@ -68,12 +68,12 @@ function Pasta-Dados { $dn = Join-Path $env:LOCALAPPDATA 'darner'; if (Test-Path
 . ([scriptblock]::Create($ComumTxt))
 
 # Versão e build do instalador: o workflow do GitHub grava as duas linhas abaixo ao publicar.
-$AppVersao = '2.1.1'
-$AppBuild = '3 (140980d)'
+$AppVersao = '2.1.2'
+$AppBuild = '4 (140980d)'
 if ($AppVersao -eq '0.0.0') {
     # rodando do repositório: usa o instalador/VERSION, sem oferecer atualização
     $vArq = Join-Path $AppDir 'VERSION'
-    if (Test-Path -LiteralPath $vArq) { $AppVersao = (Get-Content -LiteralPath $vArq -Raw).Trim(); $AppBuild = '3 (140980d)' }
+    if (Test-Path -LiteralPath $vArq) { $AppVersao = (Get-Content -LiteralPath $vArq -Raw).Trim(); $AppBuild = '4 (140980d)' }
 }
 # De onde está rodando: exe (ps2exe), .ps1 local, ou irm (web.ps1, baixado no %TEMP%)
 $ScriptAtual = $PSCommandPath
