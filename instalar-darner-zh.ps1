@@ -1195,11 +1195,11 @@ $varreduraOnline = {
     $cab = @{ 'User-Agent' = 'Victory-CN-Launcher'; 'Accept' = 'application/vnd.github+json' }
     # a versão pronta mais nova (pré-releases darner-oficial-<commit> do ajcorrea/Victory-NVIDIA)
     try {
-        $rels = Invoke-RestMethod -Uri 'https://api.github.com/repos/ajcorrea/Victory-NVIDIA/releases?per_page=30' -Headers $cab -TimeoutSec 15
+        $rels = Invoke-RestMethod -Uri 'https://api.github.com/repos/ajcorrea/Victory-NVIDIA/releases?per_page=30' -Headers $cab -TimeoutSec 30
         $rl = @($rels) | Where-Object { -not $_.draft -and $_.tag_name -like 'darner-oficial-*' } | Sort-Object { [datetime]$_.created_at } -Descending | Select-Object -First 1
         if ($rl) {
             $arqs = @{}; foreach ($a in @($rl.assets)) { $arqs[$a.name] = $a.browser_download_url }
-            $w = Invoke-WebRequest -Uri $arqs['build.json'] -Headers @{ 'User-Agent' = 'Victory-CN-Launcher' } -TimeoutSec 15 -UseBasicParsing
+            $w = Invoke-WebRequest -Uri $arqs['build.json'] -Headers @{ 'User-Agent' = 'Victory-CN-Launcher' } -TimeoutSec 30 -UseBasicParsing
             $txt = if ($w.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($w.Content) } else { [string]$w.Content }
             $b = $txt.TrimStart([char]0xFEFF) | ConvertFrom-Json
             $en = if ($arqs['darner.exe']) { 'darner.exe' } else { 'victory.exe' }
@@ -1407,7 +1407,11 @@ $timerCache.Add_Tick({
         $script:aplicou.Online = $true; Mostrar-Aviso; Mostrar-Modo
     }
     if ($script:aplicou.Rapido -and -not $script:aplicou.Online) {
-        if ($R.OnlineDone) { $script:aplicou.Online = $true; $script:resOnline = $R.Online; if ($ui.Erro.Text -like 'Ainda procurando*') { $ui.Erro.Visibility = 'Collapsed' } }
+        if ($R.OnlineDone) {
+            $script:aplicou.Online = $true; $script:resOnline = $R.Online; if ($ui.Erro.Text -like 'Ainda procurando*') { $ui.Erro.Visibility = 'Collapsed' }
+            # achou darner.exe pronto: já marca 直接下载 (sem Git, Rust nem Visual Studio) se o usuário não escolheu na mão
+            if ($R.Online -and $R.Online.Pronto -and -not $script:modoTocado) { $ui.ModoPronto.IsChecked = $true; $script:modoTocado = $false }
+        }
         Mostrar-Aviso
         Mostrar-Modo
     }
@@ -1610,6 +1614,10 @@ $worker = {
         $script:saida = New-Object Collections.Generic.List[string]
         while ($null -ne ($l = $p.StandardOutput.ReadLine())) {
             $l = $l -replace '\x1b\[[0-9;]*[A-Za-z]', ''
+            # spinner e barras de progresso do winget: milhares de linhas inúteis no log
+            if ($l -match '^[\s\-\\|/]*$') { continue }
+            if ($l -match '^[\s\u2588\u2592\u2593\u2591]+$') { continue }
+            if ($l -match '^[\s\u2588\u2592\u2593\u2591]+[\d.]+ [KM]B / [\d.]+ [KM]B\s*$') { continue }
             if ($l.Trim()) { Log ('  ' + $l) 'out'; $script:saida.Add($l) }
         }
         $p.WaitForExit()
@@ -1621,6 +1629,48 @@ $worker = {
         if (-not (Test-Path $vsw)) { return $null }
         $r = & $vsw -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
         if ($r) { return ($r | Select-Object -First 1) } else { return $null }
+    }
+    # Download retomável com o curl do Windows: o Invoke-WebRequest do PowerShell é lento,
+    # não retoma o que já veio e não tem espelho para o GitHub.
+    function Baixar-Arquivo([string]$url, [string]$destino, [string]$rotulo = '') {
+        $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+        if (-not (Test-Path -LiteralPath $curl)) { $curl = '' }
+        $fontes = @($url)
+        if ($url -match '^https://(github\.com|objects\.githubusercontent\.com|raw\.githubusercontent\.com)/') { $fontes += ('https://gh-proxy.com/' + $url) }
+        if ($curl -and $fontes.Count -gt 1) {
+            # sonda as origens por 5 s e começa pela mais rápida: o GitHub direto costuma entregar quase nada aqui
+            $melhor = $null; $melhorV = -1
+            foreach ($u in $fontes) {
+                $v = 0
+                try { $v = [double](& $curl -sL -r 0-262143 --max-time 5 -o NUL -w '%{speed_download}' $u 2>$null) } catch { $v = 0 }
+                if ($v -gt $melhorV) { $melhorV = $v; $melhor = $u }
+            }
+            if ($melhor) { $fontes = @($melhor) + @($fontes | Where-Object { $_ -ne $melhor }) }
+        }
+        if ($curl) {
+            foreach ($u in $fontes) {
+                $t0 = Get-Date
+                $arg = @('-L', '--fail', '--retry', '3', '--retry-delay', '2', '--retry-all-errors', '-C', '-',
+                         '--connect-timeout', '20', '--speed-limit', '51200', '--speed-time', '20',
+                         '-A', 'Victory-CN-Launcher', '-o', $destino, $u)
+                & $curl @arg 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $destino)) {
+                    if ($rotulo) { Log ("  {0}: {1:N1} MB em {2:N0}s" -f $rotulo, ((Get-Item -LiteralPath $destino).Length / 1MB), (((Get-Date) - $t0).TotalSeconds)) 'ok' }
+                    return
+                }
+                Log ("  {0}: falhou (curl {1}), tentando outra origem..." -f $u, $LASTEXITCODE) 'warn'
+            }
+        }
+        for ($i = 1; $i -le 3; $i++) {
+            try {
+                Invoke-WebRequest -Uri $url -OutFile $destino -UseBasicParsing -TimeoutSec 900 -Headers @{ 'User-Agent' = 'Victory-CN-Launcher' }
+                return
+            } catch {
+                Remove-Item -LiteralPath $destino -Force -ErrorAction SilentlyContinue
+                if ($i -eq 3) { throw }
+                Start-Sleep -Seconds (2 * $i)
+            }
+        }
     }
     # Ferramenta que falta: pelo winget; sem winget (comum no Windows 10) ou se ele falhar,
     # baixa do site oficial, confere a assinatura digital e instala sem janelas.
@@ -1641,7 +1691,7 @@ $worker = {
         try {
             $u = & $url
             Log "  $u"
-            Invoke-WebRequest -Uri $u -OutFile $arq -UseBasicParsing -TimeoutSec 600 -Headers @{ 'User-Agent' = 'Victory-CN-Launcher' }
+            Baixar-Arquivo $u $arq $nome
         } catch { Falhar "could not download $nome ($($_.Exception.Message)). Install it manually and reopen the installer." }
         Log ("  {0} ({1:N1} MB)" -f $arqNome, ((Get-Item $arq).Length / 1MB))
         if ($urlSha) {
@@ -1723,12 +1773,15 @@ $worker = {
         if ($C.Exp -or $C.Pronto) { Etapa 0 'off'; Log 'darner.exe already built: no Git, Rust or Visual Studio needed' 'ok' }
         else {
         Etapa 0 'run'
+        # o toolchain do Rust vem da static.rust-lang.org: no primeiro uso é o maior gargalo depois do VS
+        if (-not $env:RUSTUP_DIST_SERVER) { $env:RUSTUP_DIST_SERVER = 'https://rsproxy.cn' }
+        if (-not $env:RUSTUP_UPDATE_ROOT) { $env:RUSTUP_UPDATE_ROOT = 'https://rsproxy.cn/rustup' }
         if (Tem 'git') { Log "Git: $((git --version) -join ' ')" 'ok' } else { Instalar-Ferramenta 'Git' 'Git.Git' '' $urlGit 'git-instalador.exe' '/VERYSILENT /NORESTART /NOCANCEL /SP- /SUPPRESSMSGBOXES'; if (-not (Tem 'git')) { Falhar 'Git installed but not found. Reopen the installer.' } }
         if (Tem 'rustup') { Log "Rust: $((rustup --version 2>$null) | Select-Object -First 1)" 'ok' } else { Instalar-Ferramenta 'Rust (rustup)' 'Rustlang.Rustup' '' $urlRust 'rustup-init.exe' '-y --profile minimal --default-toolchain stable' 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe.sha256'; if (-not (Tem 'rustup')) { Falhar 'Rust installed but not found. Reopen the installer.' } }
         $m = Msvc
         if ($m) { Log "MSVC (C++): $m" 'ok' } else {
-            Log 'Visual Studio Build Tools with C++ (about 5 GB, slow)...'
-            Instalar-Ferramenta 'VS Build Tools 2022' 'Microsoft.VisualStudio.2022.BuildTools' '--override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"' $urlVs 'vs_BuildTools.exe' '--quiet --wait --norestart --nocache --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+            Log 'Visual Studio Build Tools with C++ (about 2 GB)...'
+            Instalar-Ferramenta 'VS Build Tools 2022' 'Microsoft.VisualStudio.2022.BuildTools' '--override "--quiet --wait --norestart --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.22621"' $urlVs 'vs_BuildTools.exe' '--quiet --wait --norestart --nocache --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.22621'
             if (-not (Msvc)) { Falhar 'C++ compiler not found after installation. Restart the PC and run again.' }
             Log 'MSVC installed' 'ok'
         }
@@ -1757,7 +1810,7 @@ $worker = {
                 }
                 $novo = Join-Path $tmp "victory-$($P.Nome).exe"
                 Log ("Downloading ready darner.exe {0} ({1:N0} MB)..." -f $P.Nome, ($P.Bytes / 1MB))
-                Invoke-WebRequest -Uri $P.ExeUrl -OutFile $novo -UseBasicParsing -TimeoutSec 600
+                Baixar-Arquivo $P.ExeUrl $novo 'darner.exe'
                 if ((Get-FileHash $novo -Algorithm SHA256).Hash -ne $P.ExeHash.ToUpper()) { Falhar 'downloaded darner.exe does not match the published SHA-256.' }
                 Log 'SHA-256 do darner.exe conferido' 'ok'
                 New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
@@ -1772,7 +1825,7 @@ $worker = {
                 # sem git: o zip da versão pronta traz o código daquele commit e o exe em target\release
                 $zip = Join-Path $tmp "pronto-$($P.Nome).zip"
                 Log "Downloading ready Darner $($P.Nome) (code + exe)..."
-                Invoke-WebRequest -Uri $P.ZipUrl -OutFile $zip -UseBasicParsing -TimeoutSec 900
+                Baixar-Arquivo $P.ZipUrl $zip 'pacote pronto'
                 if ($P.ZipHash -and (Get-FileHash $zip -Algorithm SHA256).Hash -ne $P.ZipHash.ToUpper()) { Falhar 'downloaded package does not match the published SHA-256.' }
                 $ext = Join-Path $tmp "pronto-$($P.Nome)"
                 if (Test-Path $ext) { Remove-Item $ext -Recurse -Force }
@@ -1844,7 +1897,7 @@ $worker = {
                 foreach ($n in $arqs.Keys) {
                     $alvo = Join-Path $bin $n
                     if ((Test-Path $alvo) -and (Get-FileHash $alvo -Algorithm SHA256).Hash -eq $arqs[$n]) { continue }
-                    Invoke-WebRequest -Uri "$base/signedbin/$n" -OutFile "$alvo.part" -UseBasicParsing
+                    Baixar-Arquivo "$base/signedbin/$n" "$alvo.part" $n
                     if ((Get-FileHash "$alvo.part" -Algorithm SHA256).Hash -ne $arqs[$n]) { Remove-Item "$alvo.part" -Force; Falhar "$n does not match the expected SHA-256." }
                     Move-Item "$alvo.part" $alvo -Force
                 }
@@ -1872,7 +1925,7 @@ $worker = {
             New-Item -ItemType Directory -Force $tmp | Out-Null
             $novo = Join-Path $tmp "victory-$($E.Nome).exe"
             Log "Baixando o darner.exe da build experimental $($E.Nome) (~11 MB)..."
-            Invoke-WebRequest -Uri $E.ExeUrl -OutFile $novo -UseBasicParsing
+            Baixar-Arquivo $E.ExeUrl $novo 'darner.exe'
             if ((Get-FileHash $novo -Algorithm SHA256).Hash -ne $E.ExeHash.ToUpper()) { Falhar 'downloaded darner.exe does not match the build SHA-256.' }
             Log 'SHA-256 do darner.exe conferido' 'ok'
             # guarda o oficial uma vez (enquanto ele está no lugar), para o "恢复官方版"
@@ -2011,6 +2064,19 @@ function Iniciar-Instalacao($exp) {
         $r = [Windows.MessageBox]::Show('此目录正在使用实验版构建。编译会切回官方版。继续吗？', 'Victory-CN 启动器', 'YesNo', 'Question')
         if ($r -ne 'Yes') { return }
     }
+    # a verificação do darner.exe pronto demora alguns segundos: espera antes de decidir compilar,
+    # senão o primeiro uso cai no toolchain inteiro (Git + Rust + Visual Studio, ~5 GB)
+    if (-not $exp -and -not $ui.ModoPronto.IsChecked -and -not $script:aplicou.Online -and -not $script:modoTocado) {
+        $limite = (Get-Date).AddSeconds(15)
+        $anterior = $ui.Status.Text
+        $ui.Status.Text = '正在确认是否有现成的 darner.exe…'
+        while (-not $script:aplicou.Online -and (Get-Date) -lt $limite) {
+            [Windows.Threading.Dispatcher]::CurrentDispatcher.Invoke([Action] {}, [Windows.Threading.DispatcherPriority]::Background)
+            Start-Sleep -Milliseconds 200
+        }
+        $ui.Status.Text = $anterior
+        if ($script:resOnline -and $script:resOnline.Pronto) { $ui.ModoPronto.IsChecked = $true; $script:modoTocado = $false }
+    }
     $infoExp = $null
     $infoPronto = $null
     if (-not $exp -and $ui.ModoPronto.IsChecked) {
@@ -2113,7 +2179,7 @@ $listaExp = {
             if (-not $arqs['build.json']) { continue }
             try {
                 # o GitHub entrega o asset como octet-stream: lê como texto e converte
-                $w = Invoke-WebRequest -Uri $arqs['build.json'] -Headers @{ 'User-Agent' = 'Victory-CN-Launcher' } -TimeoutSec 15 -UseBasicParsing
+                $w = Invoke-WebRequest -Uri $arqs['build.json'] -Headers @{ 'User-Agent' = 'Victory-CN-Launcher' } -TimeoutSec 30 -UseBasicParsing
                 $txt = if ($w.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($w.Content) } else { [string]$w.Content }
                 $b = $txt.TrimStart([char]0xFEFF) | ConvertFrom-Json
             } catch { continue }
