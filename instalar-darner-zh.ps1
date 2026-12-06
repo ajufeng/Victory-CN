@@ -68,12 +68,12 @@ function Pasta-Dados { $dn = Join-Path $env:LOCALAPPDATA 'darner'; if (Test-Path
 . ([scriptblock]::Create($ComumTxt))
 
 # Versão e build do instalador: o workflow do GitHub grava as duas linhas abaixo ao publicar.
-$AppVersao = '2.1.2'
-$AppBuild = '4 (140980d)'
+$AppVersao = '2.1.3'
+$AppBuild = '5 (140980d)'
 if ($AppVersao -eq '0.0.0') {
     # rodando do repositório: usa o instalador/VERSION, sem oferecer atualização
     $vArq = Join-Path $AppDir 'VERSION'
-    if (Test-Path -LiteralPath $vArq) { $AppVersao = (Get-Content -LiteralPath $vArq -Raw).Trim(); $AppBuild = '4 (140980d)' }
+    if (Test-Path -LiteralPath $vArq) { $AppVersao = (Get-Content -LiteralPath $vArq -Raw).Trim(); $AppBuild = '5 (140980d)' }
 }
 # De onde está rodando: exe (ps2exe), .ps1 local, ou irm (web.ps1, baixado no %TEMP%)
 $ScriptAtual = $PSCommandPath
@@ -1041,8 +1041,26 @@ $ui.BtnMemDepois.Add_Click({
 })
 Aplicar-Sugestao
 $ui.Preload.IsChecked = $true
-# pasta padrão: D:\GTA6\Darner (a instalação atual desta máquina); quem já instalou antes mantém C:\Victory
-if (-not $Pasta) { $Pasta = if (Test-Path -LiteralPath 'C:\Victory\VIctory-NVIDIA') { 'C:\Victory' } else { 'D:\GTA6\Darner' } }
+# lembra o último caminho usado: antes só vinha de -Pasta/-Jogo ou do padrão fixo, então cada abertura voltava ao D:\GTA6\Darner
+$script:estadoArq = Join-Path $env:LOCALAPPDATA 'Victory-CN\launcher.json'
+$script:estado = $null
+if (Test-Path -LiteralPath $script:estadoArq) {
+    try { $script:estado = ([IO.File]::ReadAllText($script:estadoArq)).TrimStart([char]0xFEFF) | ConvertFrom-Json } catch { $script:estado = $null }
+}
+function Salvar-Estado {
+    try {
+        $dir = Split-Path -Parent $script:estadoArq
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $j = @{ pasta = $ui.TxtPasta.Text.Trim().Trim('"'); jogo = $ui.TxtJogo.Text.Trim().Trim('"') } | ConvertTo-Json
+        [IO.File]::WriteAllText($script:estadoArq, $j, (New-Object Text.UTF8Encoding($false)))
+    } catch {}
+}
+# pasta padrão: a última usada; senão C:\Victory (instalação antiga) ou D:\GTA6\Darner
+if (-not $Pasta) {
+    if ($script:estado -and $script:estado.pasta) { $Pasta = [string]$script:estado.pasta }
+    else { $Pasta = if (Test-Path -LiteralPath 'C:\Victory\VIctory-NVIDIA') { 'C:\Victory' } else { 'D:\GTA6\Darner' } }
+}
+if (-not $Jogo -and $script:estado -and $script:estado.jogo) { $Jogo = [string]$script:estado.jogo }
 $ui.TxtPasta.Text = $Pasta
 $ui.TxtJogo.Text = $Jogo
 $ui.Status.Text = '确认推荐配置后点“安装”。'
@@ -2053,6 +2071,7 @@ function Iniciar-Instalacao($exp) {
     if ($S.Running) { return }
     $erro = Validar
     if ($erro) { $ui.Erro.Text = $erro; $ui.Erro.Visibility = 'Visible'; return }
+    Salvar-Estado
     $p = $ui.TxtPasta.Text.Trim().Trim('"')
     $j = $ui.TxtJogo.Text.Trim().Trim('"')
     $frames = Valor-Opcao 'VICTORY_MENU_FRAMEGEN'
@@ -2746,6 +2765,7 @@ $win.Add_Closing({
         try { if ($S.Proc -and -not $S.Proc.HasExited) { $S.Proc.Kill() } } catch {}
         try { $script:job.Stop() } catch {}
     }
+    Salvar-Estado
     Parar-Ping
 })
 
