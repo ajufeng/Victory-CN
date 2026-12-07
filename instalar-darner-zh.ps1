@@ -19,6 +19,26 @@ param(
     [switch]$SimularWin10   # teste: mostra a tela como num Windows 10 sem winget (a instalação real não muda)
 )
 
+# ---------------------------------------------------------------- 启动保护
+# 出错不再「闪一下就没了」：写日志 + 弹窗提示，日志在 %LOCALAPPDATA%\Victory-CN\launcher-error.log
+$script:ErrDir = Join-Path $env:LOCALAPPDATA 'Victory-CN'
+$script:ErrLog = Join-Path $script:ErrDir 'launcher-error.log'
+function Registrar-Inicio([string]$t) {
+    try {
+        New-Item -ItemType Directory -Force $script:ErrDir | Out-Null
+        [IO.File]::AppendAllText($script:ErrLog, ("[{0}] {1} (pid {2})`r`n" -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $t, $PID), [Text.Encoding]::UTF8)
+    } catch {}
+}
+trap {
+    $msg = ('[{0}] 崩溃 pid={1}{5}类型：{2}{5}信息：{3}{5}位置：{4} 第 {6} 行{5}命令：{7}{5}堆栈：{8}{5}{5}' -f `
+        (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $PID, $_.Exception.GetType().FullName, $_.Exception.Message, `
+        $_.InvocationInfo.ScriptName, "`r`n", $_.InvocationInfo.ScriptLineNumber, ([string]$_.InvocationInfo.Line).Trim(), $_.ScriptStackTrace)
+    try { New-Item -ItemType Directory -Force $script:ErrDir | Out-Null; [IO.File]::AppendAllText($script:ErrLog, $msg, [Text.Encoding]::UTF8) } catch {}
+    try { [void][System.Windows.MessageBox]::Show("启动器出错，详情已写入日志：`r`n" + $script:ErrLog + "`r`n`r`n" + $_.Exception.Message, 'Victory-CN', 'OK', 'Error') } catch {}
+    exit 1
+}
+Registrar-Inicio '启动'
+
 # Pasta do programa: a do .ps1, ou a do .exe gerado pelo ps2exe (lá $PSScriptRoot fica vazio)
 $AppDir = if ($PSScriptRoot) { $PSScriptRoot } else { [AppDomain]::CurrentDomain.BaseDirectory.TrimEnd('\') }
 
@@ -68,7 +88,7 @@ function Pasta-Dados { $dn = Join-Path $env:LOCALAPPDATA 'darner'; if (Test-Path
 . ([scriptblock]::Create($ComumTxt))
 
 # Versão e build do instalador: o workflow do GitHub grava as duas linhas abaixo ao publicar.
-$AppVersao = '2.1.4'
+$AppVersao = '2.1.5'
 $AppBuild = '6 (140980d)'
 if ($AppVersao -eq '0.0.0') {
     # rodando do repositório: usa o instalador/VERSION, sem oferecer atualização
@@ -2794,6 +2814,7 @@ $win.Add_SourceInitialized({
 try { [void][VicUi.Native]::ShowWindow([VicUi.Native]::GetConsoleWindow(), 0) } catch {}
 
 $win.Add_ContentRendered({
+    Registrar-Inicio ('窗口已显示 · 版本 ' + $AppVersao)
     try { if (Reparar-Jogar (Destino-Atual)) { Log 'jogar.cmd shortcut adjusted to scripts\play-nvidia.ps1 (VIctory v2026.11.30.03 or newer)' 'ok' } } catch {}
     try { $np = Limpar-Padroes (Destino-Atual); if ($np -gt 0) { Log "darner-settings.txt: removed $np lines the 1.1.4 wrote (the Darner now hands the defaults to the script)" 'ok' } } catch {}
     Varrer-Pasta; Varrer-Jogo; Verificar-Instalador

@@ -1,3 +1,5 @@
 @echo off
-chcp 65001 >nul
-start "" /d "%~dp0" powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0instalar-darner-zh.ps1" %*
+rem start hidden: no black console flash
+pushd "%~dp0"
+start "" powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0instalar-darner-zh.ps1" %*
+popd
